@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Fire HD Portrait Clock, Weather & Twitch</title>
+<style>
+  :root {
+    --bg-color: #000000;
+    --card-bg: rgba(12, 12, 14, 0.72);
+    --text-main: #ffffff;
+    --text-muted: #cccccc;
+    --accent: #38bdf8;
+    --rain-color: #60a5fa;
+    --sun-color: #fbbf24;
+    --wind-color: #a78bfa;
+    --humidity-color: #2dd4bf;
+    --uv-color: #fb923c;
+    --border: rgba(255, 255, 255, 0.14);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  body {
+    background-color: var(--bg-color);
+    color: var(--text-main);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Fullscreen Twitch Background Layer */
+  .bg-stream-wrapper {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background: #000;
+    display: none;
+  }
+
+  .bg-stream-wrapper.active {
+    display: block;
+  }
+
+  /* Cover-scaling for 16:9 stream inside portrait screen */
+  .bg-stream-wrapper iframe {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 177.78vh; /* 100vh * (16/9) */
+    height: 100vh;
+    min-width: 100vw;
+    min-height: 56.25vw; /* 100vw * (9/16) */
+    transform: translate(-50%, -50%);
+    border: none;
+    pointer-events: none;
+  }
+
+  /* Dimmer overlay for readability over bright streams */
+  .bg-dimmer {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 1;
+    pointer-events: none;
+    display: none;
+  }
+
+  .bg-dimmer.active {
+    display: block;
+  }
+
+  /* Foreground Dashboard Container */
+  .dashboard-layer {
+    position: relative;
+    z-index: 2;
+    height: 100vh;
+    width: 100vw;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 3vh 5vw;
+    gap: 1.4vh;
+  }
+
+  /* Top Section: Giant Clock & Date */
+  .clock-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
+  }
+
+  .time {
+    font-size: 28vw;
+    font-weight: 700;
+    line-height: 0.9;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .date {
+    font-size: 4.5vw;
+    color: var(--text-muted);
+    margin-top: 1vh;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    text-align: center;
+  }
+
+  /* Middle Section: Current Weather + Metrics Grid */
+  .middle-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1.3vh;
+  }
+
+  .current-weather {
+    background: var(--card-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 2vh 5vw;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .current-left {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .current-temp {
+    font-size: 14vw;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .current-desc {
+    font-size: 4.2vw;
+    color: var(--accent);
+    margin-top: 0.6vh;
+    font-weight: 500;
+  }
+
+  .current-meta {
+    font-size: 3.1vw;
+    color: var(--text-muted);
+    margin-top: 0.4vh;
+  }
+
+  .current-rain {
+    color: var(--rain-color);
+    font-weight: 600;
+  }
+
+  .current-icon {
+    font-size: 15vw;
+    line-height: 1;
+  }
+
+  /* Metrics Rows */
+  .metrics-row {
+    display: flex;
+    gap: 2.5vw;
+  }
+
+  .metric-card {
+    flex: 1;
+    background: var(--card-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.2vh 2.5vw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4vh;
+  }
+
+  .metric-header {
+    display: flex;
+    align-items: center;
+    gap: 1.3vw;
+  }
+
+  .metric-icon {
+    font-size: 3.8vw;
+    line-height: 1;
+  }
+
+  .metric-label {
+    font-size: 2.5vw;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+
+  .metric-value {
+    font-size: 3.8vw;
+    font-weight: 700;
+    color: var(--sun-color);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    gap: 1.2vw;
+  }
+
+  .wind-value { color: var(--wind-color); }
+  .humidity-value { color: var(--humidity-color); }
+  .uv-value { color: var(--uv-color); }
+
+  .wind-arrow {
+    display: inline-block;
+    font-size: 3.6vw;
+    transition: transform 0.4s ease;
+  }
+
+  /* Bottom Section: 4-Day Forecast Row */
+  .forecast-grid {
+    display: flex;
+    gap: 2.5vw;
+    height: 17.5vh;
+    min-height: 126px;
+  }
+
+  .forecast-card {
+    background: var(--card-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 1.2vh 2vw;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .fc-day {
+    font-size: 3.1vw;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+
+  .fc-icon {
+    font-size: 6vw;
+    line-height: 1;
+  }
+
+  .fc-rain {
+    font-size: 2.7vw;
+    font-weight: 600;
+    color: var(--rain-color);
+    line-height: 1;
+  }
+
+  .fc-temps {
+    font-size: 3.4vw;
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.15;
+  }
+
+  .fc-low {
+    color: var(--text-muted);
+    font-weight: 400;
+    display: block;
+    font-size: 2.9vw;
+  }
+
+  /* Top Controls (Mute Toggle + Settings) */
+  .top-controls {
+    position: fixed;
+    top: 1.5vh;
+    right: 2.5vw;
+    display: flex;
+    gap: 1.5vw;
+    z-index: 20;
+  }
+
+  .icon-btn {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 50%;
+    color: #aaaaaa;
+    font-size: 4.5vw;
+    width: 8vw;
+    height: 8vw;
+    max-width: 46px;
+    max-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .icon-btn:active {
+    color: #ffffff;
+    border-color: var(--accent);
+  }
+
+  /* Settings Modal */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-overlay.open {
+    display: flex;
+  }
+
+  .modal {
+    background: #18181b;
+    border: 1px solid #333;
+    border-radius: 16px;
+    padding: 22px;
+    width: 90%;
+    max-width: 440px;
+    max-height: 90vh;
+    overflow-y: auto;
+    color: #fff;
+  }
+
+  .modal h2 {
+    margin-bottom: 14px;
+    font-size: 20px;
+  }
+
+  .section-divider {
+    border-top: 1px solid #2e2e32;
+    margin: 14px 0 12px;
+    padding-top: 10px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #a855f7;
+    font-weight: 600;
+  }
+
+  .form-group {
+    margin-bottom: 12px;
+  }
+
+  .form-group label {
+    display: block;
+    font-size: 13px;
+    color: #aaa;
+    margin-bottom: 5px;
+  }
+
+  .form-group input, .form-group select {
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #09090b;
+    color: #fff;
+    font-size: 14px;
+  }
+
+  .helper-text {
+    font-size: 11px;
+    color: #888;
+    margin-top: 4px;
+    line-height: 1.4;
+  }
+
+  .row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .row > div {
+    flex: 1;
+  }
+
+  .btn-row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .btn {
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: none;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-secondary {
+    background: #27272a;
+    color: #fff;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+  }
+
+  .status-msg {
+    font-size: 12px;
+    color: var(--accent);
+    margin-top: 5px;
+  }
+</style>
+</head>
+<body>
+
+  <!-- Twitch Background Video -->
+  <div class="bg-stream-wrapper" id="twitch-wrapper">
+    <iframe id="twitch-iframe" allowfullscreen="false" scrolling="no"></iframe>
+  </div>
+  <div class="bg-dimmer" id="bg-dimmer"></div>
+
+  <!-- Top Controls -->
+  <div class="top-controls">
+    <button class="icon-btn" id="mute-btn" onclick="toggleMute()" title="Ton an/aus" style="display:none;">🔇</button>
+    <button class="icon-btn" onclick="openSettings()" title="Einstellungen">&#9881;</button>
+  </div>
+
+  <!-- Foreground Dashboard -->
+  <div class="dashboard-layer">
+    <!-- Top: Giant Portrait Clock -->
+    <div class="clock-container">
+      <div class="time" id="clock">00:00</div>
+      <div class="date" id="date">Lade Datum...</div>
+    </div>
+
+    <!-- Middle: Current Weather & Metrics -->
+    <div class="middle-section">
+      <div class="current-weather">
+        <div class="current-left">
+          <div class="current-temp" id="curr-temp">--°</div>
+          <div class="current-desc" id="curr-desc">Lade Wetter...</div>
+          <div class="current-meta" id="curr-meta">Zahnrad tippen für Stadt</div>
+        </div>
+        <div class="current-icon" id="curr-icon">&#9728;&#65039;</div>
+      </div>
+
+      <!-- Row 1: Sunrise, Sunset & Wind -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-icon">🌅</span>
+            <span class="metric-label">Aufgang</span>
+          </div>
+          <div class="metric-value" id="sunrise-time">--:--</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-icon">🌇</span>
+            <span class="metric-label">Untergang</span>
+          </div>
+          <div class="metric-value" id="sunset-time">--:--</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-icon">💨</span>
+            <span class="metric-label">Wind</span>
+          </div>
+          <div class="metric-value wind-value">
+            <span class="wind-arrow" id="wind-arrow">↑</span>
+            <span id="wind-text">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Humidity & UV Index -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-icon">💦</span>
+            <span class="metric-label">Luftfeuchte</span>
+          </div>
+          <div class="metric-value humidity-value" id="humidity-text">--%</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-icon">☀️</span>
+            <span class="metric-label">UV-Index</span>
+          </div>
+          <div class="metric-value uv-value" id="uv-text">--</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom: 4-Day Forecast -->
+    <div class="forecast-grid" id="forecast-grid">
+      <div class="forecast-card"><div class="fc-day">--</div><div class="fc-icon">--</div><div class="fc-rain">💧 --%</div><div class="fc-temps">--°</div></div>
+      <div class="forecast-card"><div class="fc-day">--</div><div class="fc-icon">--</div><div class="fc-rain">💧 --%</div><div class="fc-temps">--°</div></div>
+      <div class="forecast-card"><div class="fc-day">--</div><div class="fc-icon">--</div><div class="fc-rain">💧 --%</div><div class="fc-temps">--°</div></div>
+      <div class="forecast-card"><div class="fc-day">--</div><div class="fc-icon">--</div><div class="fc-rain">💧 --%</div><div class="fc-temps">--°</div></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-overlay" id="settings-modal">
+    <div class="modal">
+      <h2>Einstellungen</h2>
+
+      <div class="section-divider">Twitch Hintergrund-Stream</div>
+
+      <div class="form-group">
+        <label>Twitch Kanalname (leer lassen für schwarzen Hintergrund)</label>
+        <input type="text" id="twitch-channel" placeholder="z.B. lofi_girl, nasa, gronkh">
+        <div class="helper-text">Wichtig: Twitch erfordert HTTPS oder localhost (z.B. über GitHub Pages oder den lokalen Webserver von Fully Kiosk Browser). Über file:/// blockiert Twitch den Player.</div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Abdunkelung (Lesbarkeit %)</label>
+          <input type="number" id="bg-dim-opacity" min="0" max="90" step="5" placeholder="45">
+        </div>
+        <div class="form-group">
+          <label>Start-Audio</label>
+          <select id="twitch-muted">
+            <option value="true">Stumm (Empfohlen für Autoplay)</option>
+            <option value="false">Mit Ton</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="section-divider">Wetter & Uhr</div>
+
+      <div class="form-group">
+        <label>Stadt suchen</label>
+        <div class="row">
+          <input type="text" id="city-search" placeholder="z.B. Berlin, Hamburg, München">
+          <button class="btn btn-secondary" style="width:auto;" onclick="searchCity()">Suchen</button>
+        </div>
+        <div class="status-msg" id="search-status"></div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Breitengrad (Lat)</label>
+          <input type="number" step="any" id="lat-input">
+        </div>
+        <div class="form-group">
+          <label>Längengrad (Lon)</label>
+          <input type="number" step="any" id="lon-input">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Zeitformat</label>
+          <select id="time-format">
+            <option value="24">24-Stunden (14:30)</option>
+            <option value="12">12-Stunden (2:30 PM)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Temperatureinheit</label>
+          <select id="temp-unit">
+            <option value="celsius">Celsius (°C)</option>
+            <option value="fahrenheit">Fahrenheit (°F)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Windeinheit</label>
+          <select id="wind-unit">
+            <option value="kmh">km/h</option>
+            <option value="ms">m/s</option>
+            <option value="mph">mph</option>
+            <option value="kn">Knoten</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Uhr-Schriftgröße (vw)</label>
+          <input type="number" id="clock-size" min="15" max="42" step="1">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="closeSettings()">Abbrechen</button>
+        <button class="btn btn-primary" onclick="saveSettings()">Speichern</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const DEFAULT_CONFIG = {
+    city: "Berlin",
+    lat: 52.52,
+    lon: 13.405,
+    timeFormat: "24",
+    tempUnit: "celsius",
+    windUnit: "kmh",
+    clockSize: 28,
+    twitchChannel: "",
+    bgDimOpacity: 45,
+    twitchMuted: true
+  };
+
+  let config = { ...DEFAULT_CONFIG, ...(JSON.parse(localStorage.getItem("fireDashPortraitConfig")) || {}) };
+
+  function applyTwitchBackground() {
+    const wrapper = document.getElementById("twitch-wrapper");
+    const iframe = document.getElementById("twitch-iframe");
+    const dimmer = document.getElementById("bg-dimmer");
+    const muteBtn = document.getElementById("mute-btn");
+
+    const channel = (config.twitchChannel || "").trim();
+    if (!channel) {
+      wrapper.classList.remove("active");
+      dimmer.classList.remove("active");
+      muteBtn.style.display = "none";
+      iframe.src = "";
+      return;
+    }
+
+    // Automatically detect hostname for Twitch's required parent parameter
+    const host = window.location.hostname || "localhost";
+    const mutedStr = config.twitchMuted ? "true" : "false";
+    const srcUrl = `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}&parent=${encodeURIComponent(host)}&muted=${mutedStr}&autoplay=true&controls=false`;
+
+    if (iframe.src !== srcUrl) {
+      iframe.src = srcUrl;
+    }
+
+    wrapper.classList.add("active");
+    dimmer.classList.add("active");
+    dimmer.style.background = `rgba(0, 0, 0, ${(config.bgDimOpacity ?? 45) / 100})`;
+    muteBtn.style.display = "flex";
+    muteBtn.textContent = config.twitchMuted ? "🔇" : "🔊";
+  }
+
+  function toggleMute() {
+    config.twitchMuted = !config.twitchMuted;
+    localStorage.setItem("fireDashPortraitConfig", JSON.stringify(config));
+    applyTwitchBackground();
+  }
+
+  function applyVisualConfig() {
+    document.getElementById("clock").style.fontSize = config.clockSize + "vw";
+    applyTwitchBackground();
+  }
+
+  function formatTimeString(isoDateTimeStr) {
+    if (!isoDateTimeStr || !isoDateTimeStr.includes("T")) return "--:--";
+    const timePart = isoDateTimeStr.split("T")[1];
+    const [hStr, mStr] = timePart.split(":");
+    let hours = parseInt(hStr, 10);
+    if (config.timeFormat === "12") {
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12 || 12;
+      return `${hours}:${mStr} ${ampm}`;
+    }
+    return `${String(hours).padStart(2, "0")}:${mStr}`;
+  }
+
+  function degreesToCardinal(deg) {
+    const dirs = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+    const idx = Math.round(((deg % 360) / 45)) % 8;
+    return dirs[idx];
+  }
+
+  function getWindUnitLabel(unit) {
+    const labels = { kmh: "km/h", ms: "m/s", mph: "mph", kn: "kn" };
+    return labels[unit] || "km/h";
+  }
+
+  function getUvRiskLabel(uv) {
+    if (uv < 3) return "Niedrig";
+    if (uv < 6) return "Mäßig";
+    if (uv < 8) return "Hoch";
+    if (uv < 11) return "Sehr hoch";
+    return "Extrem";
+  }
+
+  function updateClock() {
+    const now = new Date();
+    let hours = now.getHours();
+    const minutes = String(now.getMinutes()).padStart(2, "0");
+
+    if (config.timeFormat === "12") {
+      hours = hours % 12 || 12;
+      document.getElementById("clock").textContent = `${hours}:${minutes}`;
+    } else {
+      document.getElementById("clock").textContent = `${String(hours).padStart(2, "0")}:${minutes}`;
+    }
+
+    const dateOptions = { weekday: "long", month: "long", day: "numeric" };
+    document.getElementById("date").textContent = now.toLocaleDateString("de-DE", dateOptions);
+  }
+
+  function getWeatherInfo(code) {
+    const map = {
+      0: { desc: "Klarer Himmel", icon: "☀️" },
+      1: { desc: "Überwiegend klar", icon: "🌤️" },
+      2: { desc: "Teilweise bewölkt", icon: "⛅" },
+      3: { desc: "Bedeckt", icon: "☁️" },
+      45: { desc: "Nebel", icon: "🌫️" },
+      48: { desc: "Reifnebel", icon: "🌫️" },
+      51: { desc: "Leichter Nieselregen", icon: "🌦️" },
+      53: { desc: "Nieselregen", icon: "🌦️" },
+      55: { desc: "Starker Nieselregen", icon: "🌧️" },
+      61: { desc: "Leichter Regen", icon: "🌦️" },
+      63: { desc: "Regen", icon: "🌧️" },
+      65: { desc: "Starker Regen", icon: "🌧️" },
+      71: { desc: "Leichter Schneefall", icon: "🌨️" },
+      73: { desc: "Schneefall", icon: "❄️" },
+      75: { desc: "Starker Schneefall", icon: "❄️" },
+      77: { desc: "Schneegriesel", icon: "❄️" },
+      80: { desc: "Regenschauer", icon: "🌦️" },
+      81: { desc: "Regenschauer", icon: "🌧️" },
+      82: { desc: "Heftige Schauer", icon: "⛈️" },
+      85: { desc: "Schneeschauer", icon: "🌨️" },
+      86: { desc: "Starke Schneeschauer", icon: "❄️" },
+      95: { desc: "Gewitter", icon: "⛈️" },
+      96: { desc: "Gewitter & Hagel", icon: "⛈️" },
+      99: { desc: "Schweres Gewitter", icon: "⛈️" }
+    };
+    return map[code] || { desc: "Unbekannt", icon: "🌡️" };
+  }
+
+  async function fetchWeather() {
+    try {
+      const tempParam = config.tempUnit === "fahrenheit" ? "&temperature_unit=fahrenheit" : "";
+      const windParam = config.windUnit && config.windUnit !== "kmh" ? `&wind_speed_unit=${config.windUnit}` : "";
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${config.lat}&longitude=${config.lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=5${tempParam}${windParam}`;
+
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Weather fetch failed");
+      const data = await res.json();
+
+      const currTemp = Math.round(data.current.temperature_2m);
+      const currInfo = getWeatherInfo(data.current.weather_code);
+      const todayHigh = Math.round(data.daily.temperature_2m_max[0]);
+      const todayLow = Math.round(data.daily.temperature_2m_min[0]);
+      const todayRain = data.daily.precipitation_probability_max[0] ?? 0;
+
+      document.getElementById("curr-temp").textContent = `${currTemp}°`;
+      document.getElementById("curr-desc").textContent = currInfo.desc;
+      document.getElementById("curr-icon").textContent = currInfo.icon;
+      document.getElementById("curr-meta").innerHTML = `${config.city} • H: ${todayHigh}° T: ${todayLow}° • <span class="current-rain">💧 ${todayRain}%</span>`;
+
+      document.getElementById("sunrise-time").textContent = formatTimeString(data.daily.sunrise[0]);
+      document.getElementById("sunset-time").textContent = formatTimeString(data.daily.sunset[0]);
+
+      const windSpeed = Math.round(data.current.wind_speed_10m);
+      const windDeg = data.current.wind_direction_10m;
+      const cardinal = degreesToCardinal(windDeg);
+      const unitStr = getWindUnitLabel(config.windUnit);
+
+      document.getElementById("wind-arrow").style.transform = `rotate(${(windDeg + 180) % 360}deg)`;
+      document.getElementById("wind-text").textContent = `${windSpeed} ${unitStr} ${cardinal}`;
+
+      const humidity = Math.round(data.current.relative_humidity_2m);
+      const currUv = data.current.uv_index ?? 0;
+      const maxUv = data.daily.uv_index_max[0] ?? currUv;
+
+      document.getElementById("humidity-text").textContent = `${humidity}%`;
+      document.getElementById("uv-text").textContent = `${currUv.toFixed(1)} (${getUvRiskLabel(currUv)}) • Max ${Math.round(maxUv)}`;
+
+      const grid = document.getElementById("forecast-grid");
+      grid.innerHTML = "";
+
+      for (let i = 1; i <= 4; i++) {
+        const dateObj = new Date(data.daily.time[i] + "T12:00:00");
+        const dayName = dateObj.toLocaleDateString("de-DE", { weekday: "short" });
+        const fcInfo = getWeatherInfo(data.daily.weather_code[i]);
+        const high = Math.round(data.daily.temperature_2m_max[i]);
+        const low = Math.round(data.daily.temperature_2m_min[i]);
+        const rainProb = data.daily.precipitation_probability_max[i] ?? 0;
+
+        const card = document.createElement("div");
+        card.className = "forecast-card";
+        card.innerHTML = `
+          <div class="fc-day">${dayName}</div>
+          <div class="fc-icon">${fcInfo.icon}</div>
+          <div class="fc-rain">💧 ${rainProb}%</div>
+          <div class="fc-temps">${high}°<span class="fc-low">${low}°</span></div>
+        `;
+        grid.appendChild(card);
+      }
+    } catch (err) {
+      document.getElementById("curr-desc").textContent = "Offline / Neuer Versuch...";
+    }
+  }
+
+  function openSettings() {
+    document.getElementById("twitch-channel").value = config.twitchChannel || "";
+    document.getElementById("bg-dim-opacity").value = config.bgDimOpacity ?? 45;
+    document.getElementById("twitch-muted").value = config.twitchMuted ? "true" : "false";
+    document.getElementById("city-search").value = config.city || "";
+    document.getElementById("lat-input").value = config.lat;
+    document.getElementById("lon-input").value = config.lon;
+    document.getElementById("time-format").value = config.timeFormat;
+    document.getElementById("temp-unit").value = config.tempUnit;
+    document.getElementById("wind-unit").value = config.windUnit || "kmh";
+    document.getElementById("clock-size").value = config.clockSize;
+    document.getElementById("search-status").textContent = "";
+    document.getElementById("settings-modal").classList.add("open");
+  }
+
+  function closeSettings() {
+    document.getElementById("settings-modal").classList.remove("open");
+  }
+
+  async function searchCity() {
+    const query = document.getElementById("city-search").value.trim();
+    const status = document.getElementById("search-status");
+    if (!query) return;
+
+    status.textContent = "Suche läuft...";
+    try {
+      const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=de&format=json`);
+      const data = await res.json();
+      if (data.results && data.results.length > 0) {
+        const place = data.results[0];
+        document.getElementById("lat-input").value = place.latitude;
+        document.getElementById("lon-input").value = place.longitude;
+        config.city = place.name;
+        status.textContent = `Gefunden: ${place.name}, ${place.country || ""}`;
+      } else {
+        status.textContent = "Stadt nicht gefunden.";
+      }
+    } catch (e) {
+      status.textContent = "Suche fehlgeschlagen.";
+    }
+  }
+
+  function saveSettings() {
+    config.twitchChannel = document.getElementById("twitch-channel").value.trim();
+    const dimVal = parseInt(document.getElementById("bg-dim-opacity").value, 10);
+    config.bgDimOpacity = isNaN(dimVal) ? 45 : Math.min(90, Math.max(0, dimVal));
+    config.twitchMuted = document.getElementById("twitch-muted").value === "true";
+
+    const cityInput = document.getElementById("city-search").value.trim();
+    if (cityInput) config.city = cityInput;
+    config.lat = parseFloat(document.getElementById("lat-input").value) || DEFAULT_CONFIG.lat;
+    config.lon = parseFloat(document.getElementById("lon-input").value) || DEFAULT_CONFIG.lon;
+    config.timeFormat = document.getElementById("time-format").value;
+    config.tempUnit = document.getElementById("temp-unit").value;
+    config.windUnit = document.getElementById("wind-unit").value;
+    config.clockSize = parseInt(document.getElementById("clock-size").value, 10) || 28;
+
+    localStorage.setItem("fireDashPortraitConfig", JSON.stringify(config));
+    applyVisualConfig();
+    updateClock();
+    fetchWeather();
+    closeSettings();
+  }
+
+  applyVisualConfig();
+  updateClock();
+  fetchWeather();
+
+  setInterval(updateClock, 1000);
+  setInterval(fetchWeather, 15 * 60 * 1000);
+</script>
+</body>
+</html>
