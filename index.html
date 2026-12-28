@@ -55,13 +55,13 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 177.78vh; /* 100vh * (16/9) */
+    width: 177.78vh;
     height: 100vh;
     min-width: 100vw;
-    min-height: 56.25vw; /* 100vw * (9/16) */
+    min-height: 56.25vw;
     transform: translate(-50%, -50%);
     border: none;
-    pointer-events: none;
+    pointer-events: auto;
   }
 
   /* Dimmer overlay for readability over bright streams */
@@ -78,7 +78,7 @@
     display: block;
   }
 
-  /* Foreground Dashboard Container */
+  /* Foreground Dashboard Container (pointer-events: none lets taps pass through to video!) */
   .dashboard-layer {
     position: relative;
     z-index: 2;
@@ -89,6 +89,7 @@
     justify-content: space-between;
     padding: 3vh 5vw;
     gap: 1.4vh;
+    pointer-events: none;
   }
 
   /* Top Section: Giant Clock & Date */
@@ -287,21 +288,22 @@
     font-size: 2.9vw;
   }
 
-  /* Top Controls (Mute Toggle + Settings) */
+  /* Top Controls (Interactive) */
   .top-controls {
     position: fixed;
     top: 1.5vh;
     right: 2.5vw;
     display: flex;
-    gap: 1.5vw;
+    gap: 1.8vw;
     z-index: 20;
+    pointer-events: auto;
   }
 
   .icon-btn {
-    background: rgba(0, 0, 0, 0.45);
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: 50%;
-    color: #aaaaaa;
+    color: #cccccc;
     font-size: 4.5vw;
     width: 8vw;
     height: 8vw;
@@ -318,6 +320,16 @@
     border-color: var(--accent);
   }
 
+  /* Interactive Overlay Mode (temporarily hides weather cards so user can tap Play) */
+  body.stream-interact-mode .dashboard-layer {
+    opacity: 0.12;
+    transition: opacity 0.2s ease;
+  }
+
+  body.stream-interact-mode .bg-dimmer {
+    opacity: 0;
+  }
+
   /* Settings Modal */
   .modal-overlay {
     display: none;
@@ -327,6 +339,7 @@
     z-index: 100;
     align-items: center;
     justify-content: center;
+    pointer-events: auto;
   }
 
   .modal-overlay.open {
@@ -435,12 +448,13 @@
 
   <!-- Twitch Background Video -->
   <div class="bg-stream-wrapper" id="twitch-wrapper">
-    <iframe id="twitch-iframe" allowfullscreen="false" scrolling="no"></iframe>
+    <iframe id="twitch-iframe" allow="autoplay; fullscreen" allowfullscreen="false" scrolling="no"></iframe>
   </div>
   <div class="bg-dimmer" id="bg-dimmer"></div>
 
   <!-- Top Controls -->
   <div class="top-controls">
+    <button class="icon-btn" id="interact-btn" onclick="toggleInteractMode()" title="Karten ausblenden zum Antippen des Videos" style="display:none;">👁️</button>
     <button class="icon-btn" id="mute-btn" onclick="toggleMute()" title="Ton an/aus" style="display:none;">🔇</button>
     <button class="icon-btn" onclick="openSettings()" title="Einstellungen">&#9881;</button>
   </div>
@@ -533,7 +547,7 @@
       <div class="form-group">
         <label>Twitch Kanalname (leer lassen für schwarzen Hintergrund)</label>
         <input type="text" id="twitch-channel" placeholder="z.B. lofi_girl, nasa, gronkh">
-        <div class="helper-text">Wichtig: Twitch erfordert HTTPS oder localhost (z.B. über GitHub Pages oder den lokalen Webserver von Fully Kiosk Browser). Über file:/// blockiert Twitch den Player.</div>
+        <div class="helper-text">Tipp: Falls der Play-Button erscheint, tippe einfach in die Mitte des Bildschirms oder nutze das Augen-Symbol (👁️) oben rechts.</div>
       </div>
 
       <div class="row">
@@ -633,20 +647,22 @@
     const iframe = document.getElementById("twitch-iframe");
     const dimmer = document.getElementById("bg-dimmer");
     const muteBtn = document.getElementById("mute-btn");
+    const interactBtn = document.getElementById("interact-btn");
 
     const channel = (config.twitchChannel || "").trim();
     if (!channel) {
       wrapper.classList.remove("active");
       dimmer.classList.remove("active");
       muteBtn.style.display = "none";
+      interactBtn.style.display = "none";
+      document.body.classList.remove("stream-interact-mode");
       iframe.src = "";
       return;
     }
 
-    // Automatically detect hostname for Twitch's required parent parameter
     const host = window.location.hostname || "localhost";
     const mutedStr = config.twitchMuted ? "true" : "false";
-    const srcUrl = `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}&parent=${encodeURIComponent(host)}&muted=${mutedStr}&autoplay=true&controls=false`;
+    const srcUrl = `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}&parent=${encodeURIComponent(host)}&muted=${mutedStr}&autoplay=true`;
 
     if (iframe.src !== srcUrl) {
       iframe.src = srcUrl;
@@ -656,7 +672,14 @@
     dimmer.classList.add("active");
     dimmer.style.background = `rgba(0, 0, 0, ${(config.bgDimOpacity ?? 45) / 100})`;
     muteBtn.style.display = "flex";
+    interactBtn.style.display = "flex";
     muteBtn.textContent = config.twitchMuted ? "🔇" : "🔊";
+  }
+
+  function toggleInteractMode() {
+    document.body.classList.toggle("stream-interact-mode");
+    const btn = document.getElementById("interact-btn");
+    btn.style.borderColor = document.body.classList.contains("stream-interact-mode") ? "var(--accent)" : "rgba(255, 255, 255, 0.22)";
   }
 
   function toggleMute() {
